@@ -30,7 +30,7 @@ It does use about 250 MB of RAM while it runs. For a RAM cleaner, that is the jo
 
 ## Download
 
-Get `Ram Cleaner.exe` from the [Releases](../../releases) page. It is a single file for Windows 10 and 11, with nothing to install.
+Get `Ram.Cleaner.exe` from the [Releases](../../releases) page. It is a single file for Windows 10 and 11, with nothing to install.
 
 The file is not signed, so Windows SmartScreen may warn you the first time. Choose **More info**, then **Run anyway**.
 
