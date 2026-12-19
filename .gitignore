@@ -1,0 +1,3 @@
+# Build output: download it from Releases or run build.ps1
+*.exe
+__pycache__/
