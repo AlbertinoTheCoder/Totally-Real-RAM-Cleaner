@@ -8,4 +8,5 @@ $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
     "/resource:$PSScriptRoot\assets\music.wav,music.wav" `
     "/lib:$fw\WPF" `
     /r:PresentationCore.dll /r:PresentationFramework.dll /r:WindowsBase.dll /r:System.Xaml.dll `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     "$PSScriptRoot\src\Program.cs"

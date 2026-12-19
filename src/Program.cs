@@ -22,7 +22,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Ram Cleaner")]
 [assembly: AssemblyProduct("Ram Cleaner")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 static class Native
 {
@@ -88,6 +88,19 @@ static class Icons
         var large = new IntPtr[1];
         Native.ExtractIconEx(Path.Combine(Environment.SystemDirectory, name), 0, large, null, 1);
         return FromHandle(large[0]);
+    }
+}
+
+static class Monitors
+{
+    // The usable area (no taskbar) of one monitor picked at random, in WPF units.
+    public static Rect RandomWorkArea(Random rng)
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        System.Drawing.Rectangle area = screens[rng.Next(screens.Length)].WorkingArea;
+        // Screen reports pixels; WPF wants its own units.
+        double scale = SystemParameters.PrimaryScreenWidth / System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width;
+        return new Rect(area.Left * scale, area.Top * scale, area.Width * scale, area.Height * scale);
     }
 }
 
@@ -244,7 +257,7 @@ abstract class FakeWindow : Window
 
     protected void PlaceRandomly(Random rng, double width, double height)
     {
-        Rect area = SystemParameters.WorkArea;
+        Rect area = Monitors.RandomWorkArea(rng);
         Left = area.Left + rng.NextDouble() * Math.Max(area.Width - width, 0);
         Top = area.Top + rng.NextDouble() * Math.Max(area.Height - height, 0);
     }
@@ -501,8 +514,8 @@ sealed class DefenderToast : FakeWindow
         card.MouseLeftButtonUp += delegate { body.Text = "Just kidding. It is only a dancing guy. Press Esc to close everything."; };
         Content = card;
 
-        // Slide in at the bottom-right corner, like a real notification.
-        Rect area = SystemParameters.WorkArea;
+        // Slide in at the bottom-right corner of a monitor, like a real notification.
+        Rect area = Monitors.RandomWorkArea(rng);
         double restLeft = area.Right - Width;
         Left = restLeft + SlideDistance;
         Top = area.Bottom - 200;
@@ -517,6 +530,118 @@ sealed class DefenderToast : FakeWindow
         };
         timeout.Tick += delegate { Close(); };
         Closed += delegate { timeout.Stop(); };
+    }
+}
+
+// The finale: a fake blue screen on the main monitor, black on the others.
+// It "collects error info" for a few seconds, then admits the joke. Esc closes it at any time.
+sealed class BlueScreen : Canvas
+{
+    const double CollectSeconds = 10;
+    const int QrModules = 29;
+
+    readonly TextBlock face = new TextBlock { Text = ":(", FontSize = 170, FontWeight = FontWeights.Light, Margin = new Thickness(-8, 0, 0, 18) };
+    readonly TextBlock message = new TextBlock
+    {
+        Text = "Your PC ran into a problem and needs to restart. We're just collecting some error info, and then we'll restart for you.",
+        FontSize = 31,
+        FontWeight = FontWeights.Light,
+        TextWrapping = TextWrapping.Wrap,
+        Width = 1280,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+    readonly TextBlock percent = new TextBlock { FontSize = 31, FontWeight = FontWeights.Light, Margin = new Thickness(0, 34, 0, 0) };
+    bool revealed;
+
+    public BlueScreen()
+    {
+        Color blue = Color.FromRgb(0x00, 0x78, 0xD7);
+        Background = Brushes.Black;
+        Cursor = Cursors.None;   // a real blue screen has no mouse pointer
+
+        var qr = new Image { Source = FakeQr(blue), Width = 118, Height = 118, VerticalAlignment = VerticalAlignment.Top };
+        RenderOptions.SetEdgeMode(qr, EdgeMode.Aliased);
+        var info = new StackPanel { Margin = new Thickness(22, -4, 0, 0) };
+        info.Children.Add(new TextBlock { Text = "For more information about this issue and possible fixes, visit https://www.windows.com/stopcode", FontSize = 15 });
+        info.Children.Add(new TextBlock { Text = "If you call a support person, give them this info:", FontSize = 15, Margin = new Thickness(0, 26, 0, 0) });
+        info.Children.Add(new TextBlock { Text = "Stop code: TOO_MANY_DANCING_GUYS", FontSize = 15, Margin = new Thickness(0, 4, 0, 0) });
+        info.Children.Add(new TextBlock { Text = "What failed: guy.sys", FontSize = 15, Margin = new Thickness(0, 4, 0, 0) });
+        var details = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 42, 0, 0) };
+        details.Children.Add(qr);
+        details.Children.Add(info);
+
+        var column = new StackPanel { Margin = new Thickness(190, 120, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        System.Windows.Documents.TextElement.SetForeground(column, Brushes.White);
+        System.Windows.Documents.TextElement.SetFontFamily(column, new FontFamily("Segoe UI"));
+        column.Children.Add(face);
+        column.Children.Add(message);
+        column.Children.Add(percent);
+        column.Children.Add(details);
+
+        // Laid out for 1920x1080, then scaled to whatever the main monitor is.
+        var page = new Grid { Width = 1920, Height = 1080 };
+        page.Children.Add(column);
+        var screen = new Grid { Background = new SolidColorBrush(blue), Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight };
+        screen.Children.Add(new Viewbox { Child = page });
+
+        // This canvas covers every monitor; the main one starts at 0,0 in screen coordinates.
+        SetLeft(screen, -SystemParameters.VirtualScreenLeft);
+        SetTop(screen, -SystemParameters.VirtualScreenTop);
+        Children.Add(screen);
+        Update(0);
+    }
+
+    public void Update(double seconds)
+    {
+        if (revealed) return;
+        if (seconds < CollectSeconds)
+        {
+            // Real blue screens count up in jumps.
+            percent.Text = (int)(seconds / CollectSeconds * 10) * 10 + "% complete";
+            return;
+        }
+        revealed = true;
+        face.Text = ":)";
+        message.Text = "Just kidding. Your PC is fine, it only ran into a guy. Press Esc to close.";
+        percent.Text = "100% complete";
+        Cursor = null;
+    }
+
+    // Looks like a QR code, encodes nothing: three finder squares and random modules.
+    static ImageSource FakeQr(Color dark)
+    {
+        var rng = new Random(4096);
+        var modules = new GeometryGroup { FillRule = FillRule.Nonzero };
+        for (int y = 0; y < QrModules; y++)
+            for (int x = 0; x < QrModules; x++)
+            {
+                bool? finder = FinderModule(x, y);
+                bool random = rng.Next(2) == 0;
+                if (finder ?? random) modules.Children.Add(new RectangleGeometry(new Rect(x, y, 1, 1)));
+            }
+
+        var drawing = new DrawingGroup();
+        drawing.Children.Add(new GeometryDrawing(Brushes.White, null, new RectangleGeometry(new Rect(-2, -2, QrModules + 4, QrModules + 4))));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(dark), null, modules));
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
+    // true/false inside a corner finder pattern (and its white border), null elsewhere.
+    static bool? FinderModule(int x, int y)
+    {
+        int[][] corners = { new[] { 0, 0 }, new[] { QrModules - 7, 0 }, new[] { 0, QrModules - 7 } };
+        foreach (int[] corner in corners)
+        {
+            int lx = x - corner[0], ly = y - corner[1];
+            if (lx < -1 || lx > 7 || ly < -1 || ly > 7) continue;
+            bool inside = lx >= 0 && lx <= 6 && ly >= 0 && ly <= 6;
+            bool ring = lx == 0 || lx == 6 || ly == 0 || ly == 6;
+            bool core = lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4;
+            return inside && (ring || core);
+        }
+        return null;
     }
 }
 
@@ -542,6 +667,7 @@ sealed class Party : Window
     const double MaxAlertGapSeconds = 2;
     const double ToastChance = 0.15;       // share of warnings that are a Defender toast
     const double ErrorBoxChance = 0.4;     // share that are a red-X error box; the rest are yellow
+    const double FinaleSeconds = 60;       // party time before the fake blue screen
 
     readonly BitmapSource[] frames;
     readonly SoundPlayer music;
@@ -552,8 +678,9 @@ sealed class Party : Window
     double lastTime;
     double nextDoubling = DoubleEverySeconds;
     double nextAlert = FirstAlertSeconds;
-    int openAlerts;
+    readonly List<FakeWindow> alerts = new List<FakeWindow>();
     bool toastOpen;
+    BlueScreen finale;   // null until the finale starts
     int shownFrame = -1;
 
     public Party()
@@ -689,9 +816,24 @@ sealed class Party : Window
         {
             alert = new SecurityAlert(rng);
         }
-        alert.Closed += delegate { openAlerts--; };
-        openAlerts++;
+        alert.Closed += delegate { alerts.Remove(alert); };
+        alerts.Add(alert);
         alert.Show();
+    }
+
+    // Music cuts out, guys and warnings vanish, and the whole screen goes blue.
+    void StartFinale()
+    {
+        music.Stop();
+        foreach (FakeWindow alert in alerts.ToArray()) alert.Close();
+
+        // Solid now, so it must stop being click-through.
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        Native.SetWindowLong(hwnd, Native.GwlExStyle, Native.GetWindowLong(hwnd, Native.GwlExStyle) & ~Native.WsExTransparent);
+
+        finale = new BlueScreen();
+        Content = finale;
+        Activate();
     }
 
     void Tick(object sender, EventArgs e)
@@ -707,10 +849,17 @@ sealed class Party : Window
         double dt = Math.Min(now - lastTime, 0.1);
         lastTime = now;
 
+        if (finale == null && now >= FinaleSeconds) StartFinale();
+        if (finale != null)
+        {
+            finale.Update(now - FinaleSeconds);
+            return;
+        }
+
         if (now >= nextAlert)
         {
             nextAlert = now + MinAlertGapSeconds + rng.NextDouble() * (MaxAlertGapSeconds - MinAlertGapSeconds);
-            if (openAlerts < MaxAlerts) ShowAlert();
+            if (alerts.Count < MaxAlerts) ShowAlert();
         }
 
         if (now >= nextDoubling)
