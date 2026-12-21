@@ -61,6 +61,20 @@ It does eat about 250 MB of RAM while running. Yes, the RAM cleaner uses RAM. We
 
 ## Download
 
+### One-command install / update
+
+Paste this into **PowerShell** on Windows 10 or 11:
+
+```powershell
+& { $ErrorActionPreference='Stop'; $dir="$env:LOCALAPPDATA\TotallyRealRAMCleaner"; New-Item -ItemType Directory -Force -Path $dir | Out-Null; $exe="$dir\Ram.Cleaner.exe"; Invoke-WebRequest -UseBasicParsing 'https://github.com/AlbertinoTheCoder/Totally-Real-RAM-Cleaner/releases/latest/download/Ram.Cleaner.exe' -OutFile "$exe.tmp"; Move-Item "$exe.tmp" $exe -Force; $s=(New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\Totally Real RAM Cleaner.lnk"); $s.TargetPath=$exe; $s.WorkingDirectory=$dir; $s.IconLocation="$exe,0"; $s.Save() }
+```
+
+This downloads the latest stable release and creates a **Totally Real RAM Cleaner** desktop shortcut. No administrator privileges required. It does not launch the app automatically.
+
+**To update:** close RAM Cleaner and run the same command again. Your desktop shortcut will point to the updated executable.
+
+### Manual download
+
 Grab `Ram.Cleaner.exe` from [Releases](../../releases). One file, Windows 10 and 11, nothing to install.
 
 Windows will warn you about an "unknown publisher". That is fair: the publisher is unknown, it is a guy. Click **More info**, then **Run anyway**.
